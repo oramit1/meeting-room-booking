@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { BookingEventsPublisher } from '../src/events/booking-events.publisher.js';
 import { clearBookings, createTestApp, loginAs, type TestContext } from './support/test-app.js';
 
 // A fixed future winter day, when Asia/Jerusalem is UTC+02:00.
@@ -20,6 +21,7 @@ describe('Bookings (e2e)', () => {
   let noaToken: string;
   let roomA: number;
   let roomB: number;
+  let danaId: number;
 
   const server = () => context.app.getHttpServer();
   const book = (token: string, body: BookingBody) =>
@@ -43,6 +45,10 @@ describe('Bookings (e2e)', () => {
     );
     roomA = byName.get('Room A') ?? Number.NaN;
     roomB = byName.get('Room B') ?? Number.NaN;
+    const users = (await context.dataSource.query(`SELECT id FROM users WHERE email = 'dana@acme.test'`)) as {
+      id: number;
+    }[];
+    danaId = users[0].id;
   });
 
   beforeEach(async () => {
@@ -234,10 +240,84 @@ describe('Bookings (e2e)', () => {
       expect((await listBookings(danaToken, NEXT_DAY).expect(200)).body.bookings).toHaveLength(1);
     });
 
+    describe('day bounds on the 2026 Israel DST transition days', () => {
+      // These days are in the past, and the API refuses past bookings, so rows are inserted with SQL.
+      const insertBooking = async (start: string, end: string) => {
+        await context.dataSource.query(
+          `INSERT INTO bookings (room_id, user_id, start_time, end_time, idempotency_key) VALUES ($1, $2, $3, $4, $5)`,
+          [roomA, danaId, start, end, randomUUID()],
+        );
+      };
+      const idsOn = async (date: string) =>
+        ((await listBookings(danaToken, date).expect(200)).body.bookings as { id: number }[]).map(
+          (booking) => booking.id,
+        );
+
+      it('Friday 27 March 2026 (clocks go forward): the day runs 00:00+02:00 to 24:00+03:00', async () => {
+        await insertBooking('2026-03-26T23:00:00+02:00', '2026-03-26T23:59:00+02:00'); // id 1: day before
+        await insertBooking('2026-03-27T00:00:00+02:00', '2026-03-27T00:30:00+02:00'); // id 2: first minutes
+        await insertBooking('2026-03-27T23:30:00+03:00', '2026-03-28T00:00:00+03:00'); // id 3: last minutes
+        await insertBooking('2026-03-28T00:00:00+03:00', '2026-03-28T00:30:00+03:00'); // id 4: day after
+
+        expect((await idsOn('2026-03-27')).sort((a, b) => a - b)).toEqual([2, 3]);
+        expect(await idsOn('2026-03-28')).toEqual([4]);
+      });
+
+      it('Sunday 25 October 2026 (clocks go back): the day runs 00:00+03:00 to 24:00+02:00', async () => {
+        await insertBooking('2026-10-24T23:00:00+03:00', '2026-10-24T23:59:00+03:00'); // id 1: day before
+        await insertBooking('2026-10-25T00:00:00+03:00', '2026-10-25T00:30:00+03:00'); // id 2: first minutes
+        await insertBooking('2026-10-25T23:30:00+02:00', '2026-10-26T00:00:00+02:00'); // id 3: last minutes
+        await insertBooking('2026-10-26T00:00:00+02:00', '2026-10-26T00:30:00+02:00'); // id 4: day after
+
+        expect((await idsOn('2026-10-25')).sort((a, b) => a - b)).toEqual([2, 3]);
+        expect(await idsOn('2026-10-24')).toEqual([1]);
+      });
+    });
+
     it('requires a valid date → 400', async () => {
       await request(server()).get('/bookings').set('Authorization', `Bearer ${danaToken}`).expect(400);
       await listBookings(danaToken, '15-01-2030').expect(400);
       await listBookings(danaToken, '2030-02-30').expect(400);
+    });
+  });
+  describe('booking.created events', () => {
+    let created: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      created = vi.spyOn(context.app.get(BookingEventsPublisher), 'bookingCreated');
+    });
+
+    afterEach(() => {
+      created.mockRestore();
+    });
+
+    it('a new booking publishes exactly one event', async () => {
+      const response = await book(danaToken, bookingBody(roomA, '10:00', '11:00')).expect(201);
+      expect(created).toHaveBeenCalledTimes(1);
+      expect(created.mock.calls[0][0]).toMatchObject({ id: response.body.booking.id });
+    });
+
+    it('sequential and concurrent retries publish no extra event', async () => {
+      const body = bookingBody(roomA, '10:00', '11:00');
+      await book(danaToken, body).expect(201);
+      await book(danaToken, body).expect(200);
+      expect(created).toHaveBeenCalledTimes(1);
+
+      const concurrent = bookingBody(roomB, '10:00', '11:00');
+      await Promise.all([book(danaToken, concurrent), book(danaToken, concurrent)]);
+      expect(created).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejected bookings (409, 422, 400, 404) publish no event', async () => {
+      const body = bookingBody(roomA, '10:00', '11:00');
+      await book(danaToken, body).expect(201);
+      created.mockClear();
+
+      await book(noaToken, bookingBody(roomA, '10:30', '11:30')).expect(409);
+      await book(danaToken, { ...body, endTime: at(DAY, '11:30') }).expect(422);
+      await book(danaToken, bookingBody(roomA, '12:00', '16:01')).expect(400);
+      await book(danaToken, bookingBody(999_999, '12:00', '13:00')).expect(404);
+      expect(created).not.toHaveBeenCalled();
     });
   });
 });

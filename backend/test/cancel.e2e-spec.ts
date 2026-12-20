@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { BookingEventsPublisher } from '../src/events/booking-events.publisher.js';
 import { clearBookings, createTestApp, loginAs, type TestContext } from './support/test-app.js';
 
 const DAY = '2030-01-15';
@@ -154,5 +155,43 @@ describe('Cancel and My bookings (e2e)', () => {
         ['cancelledByManager', 'endTime', 'id', 'roomId', 'roomName', 'startTime', 'status'].sort(),
       );
     }
+  });
+  describe('booking.cancelled events', () => {
+    let cancelled: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      cancelled = vi.spyOn(context.app.get(BookingEventsPublisher), 'bookingCancelled');
+    });
+
+    afterEach(() => {
+      cancelled.mockRestore();
+    });
+
+    it('cancelling twice publishes exactly one event', async () => {
+      const bookingId = await createBooking(danaToken);
+
+      await cancel(danaToken, bookingId).expect(200);
+      await cancel(danaToken, bookingId).expect(200);
+
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(cancelled.mock.calls[0][0]).toMatchObject({ id: bookingId, status: 'cancelled' });
+    });
+
+    it('concurrent cancel by the owner and the manager publishes exactly one event', async () => {
+      const bookingId = await createBooking(danaToken);
+
+      await Promise.all([cancel(danaToken, bookingId), cancel(managerToken, bookingId)]);
+
+      expect(cancelled).toHaveBeenCalledTimes(1);
+    });
+
+    it('refused cancels (403, 404) publish no event', async () => {
+      const bookingId = await createBooking(danaToken);
+
+      await cancel(noaToken, bookingId).expect(403);
+      await cancel(danaToken, 999_999).expect(404);
+
+      expect(cancelled).not.toHaveBeenCalled();
+    });
   });
 });
