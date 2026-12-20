@@ -1,15 +1,30 @@
 @if (authService.currentUser(); as user) {
-  <header class="app-header">
-    <nav>
-      <a routerLink="/dashboard">Dashboard</a>
-      <a routerLink="/my-bookings">My bookings</a>
-    </nav>
-    <span>
-      {{ user.email }}
-      <button type="button" (click)="logout()">Log out</button>
-    </span>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a class="brand" routerLink="/dashboard">
+        <app-icon name="door" />
+        Meeting Rooms
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page">Dashboard</a>
+        <a routerLink="/my-bookings" routerLinkActive="active" ariaCurrentWhenActive="page">My bookings</a>
+      </nav>
+      <div class="user">
+        <span class="avatar" aria-hidden="true">{{ initial() }}</span>
+        <span class="email">{{ user.email }}</span>
+        @if (user.role === 'manager') {
+          <span class="manager-badge">Manager</span>
+        }
+        <button type="button" class="logout" (click)="logout()">
+          <app-icon name="logout" />
+          <span>Log out</span>
+        </button>
+      </div>
+    </div>
   </header>
 }
-<main>
+<main class="content">
   <router-outlet />
 </main>
+<app-toast-host />
+<app-confirm-dialog-host />

@@ -23,6 +23,13 @@ const displayDateFormatter = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
 });
 
+const longDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: APP_TIME_ZONE,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
 const dateFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: APP_TIME_ZONE,
   year: 'numeric',
@@ -43,6 +50,18 @@ export function formatTimeWithSeconds(instant: string | number): string {
 /** A readable date such as "Tue, 15 Jan 2030" in Asia/Jerusalem. */
 export function formatDate(instant: string | number): string {
   return displayDateFormatter.format(new Date(instant));
+}
+
+/** e.g. "Sunday 20 December" in Asia/Jerusalem. */
+export function formatLongDate(instant: string | number): string {
+  return longDateFormatter.format(new Date(instant)).replace(',', '');
+}
+
+/** Minutes since midnight (wall clock) in Asia/Jerusalem, including seconds as a fraction. */
+export function minutesOfDayInJerusalem(epochMs: number): number {
+  const parts = timeWithSecondsFormatter.formatToParts(new Date(epochMs));
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return part('hour') * 60 + part('minute') + part('second') / 60;
 }
 
 /** The calendar date (YYYY-MM-DD) in Asia/Jerusalem at the given instant. */

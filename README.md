@@ -120,6 +120,18 @@ The frontend's API address is in [`frontend/src/environments/environment.ts`](fr
 - The booking form books within one calendar day, so a booking that crosses midnight can't be made from the UI (the API supports it).
 - No passwords: anyone who knows a seeded email can log in. The token is stored in `localStorage`. Real authentication is a production follow-up.
 
+## What I'd do with more time / done after the time box
+
+**Done after the 2-hour time box: UI/UX polish (feature 04).** Frontend only: no API, business rule or dependency changes.
+
+- A small design system in `frontend/src/styles.scss` (CSS custom properties for color, type, spacing, radius, shadow and motion) and shared components in `frontend/src/app/shared/`: button, status pill, native `<dialog>`, confirm dialog (replaces `window.confirm`), toasts, empty state and skeleton. Inline SVG icons, no icon library.
+- Dashboard: status-first room cards with a day timeline (07:00–21:00, widened when needed, a "now" marker on the minute tick), a "N of M rooms free now" summary, skeletons while loading and silent polling.
+- Booking dialog: smart defaults (next quarter hour, 1 hour), a live duration hint, inline validation and a non-blocking overlap warning. The server still decides.
+- My bookings: Upcoming / Past and cancelled tabs with counts, empty states, a confirm dialog and toasts.
+- Accessibility: visible labels, `aria-describedby` errors, `:focus-visible` rings, status as text + icon (never color alone), `aria-live` toasts and `prefers-reduced-motion`. Status text colors are darker shades of the spec hues so they meet WCAG AA.
+
+**With more time:** Server-Sent Events instead of polling (see above), real authentication, pagination for "My bookings", viewing other days on the dashboard, booking across midnight from the UI, and end-to-end browser tests (e.g. Playwright).
+
 ## Project structure
 
 ```
@@ -133,7 +145,8 @@ backend/                 NestJS API (ESM, Vitest, oxlint)
   test/                  end-to-end tests
 frontend/                Angular SPA (standalone components, signals, Vitest, angular-eslint)
   src/app/core/          API clients, auth (service, interceptor, guard), TimeService
-  src/app/features/      home, login, dashboard, my-bookings
+  src/app/shared/        design-system components (button, dialog, toasts, status pill, …) and icons
+  src/app/features/      home, login, dashboard (room cards, timeline, booking dialog), my-bookings
 context/                 architecture and working rules
 docker-compose.yml       PostgreSQL 16
 package.json             root scripts for both projects

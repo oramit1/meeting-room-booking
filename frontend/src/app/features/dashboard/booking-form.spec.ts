@@ -77,7 +77,7 @@ describe('BookingForm', () => {
     await fixture.whenStable();
     expect(element.textContent).toContain("Couldn't reach the server");
 
-    element.querySelector<HTMLButtonElement>('button[type="button"]')?.click();
+    [...element.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Retry')?.click();
     await fixture.whenStable();
     const retry = expectBookingRequest();
 

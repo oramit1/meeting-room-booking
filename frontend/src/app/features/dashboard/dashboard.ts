@@ -1,4 +1,4 @@
-import { Component, DOCUMENT, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, forkJoin } from 'rxjs';
 import { BookingView, Room } from '../../core/api/api.models';
@@ -6,80 +6,90 @@ import { BookingsService } from '../../core/api/bookings.service';
 import { readServerMessage } from '../../core/api/http-error';
 import { RoomsService } from '../../core/api/rooms.service';
 import { AuthService } from '../../core/auth/auth.service';
-import { dateInJerusalem, formatTime, formatTimeWithSeconds } from '../../core/time/jerusalem-time';
+import { dateInJerusalem, formatLongDate, formatTime, formatTimeWithSeconds } from '../../core/time/jerusalem-time';
 import { TimeService } from '../../core/time/time.service';
+import { Button } from '../../shared/button/button';
+import { ConfirmDialogService } from '../../shared/dialog/confirm-dialog.service';
+import { EmptyState } from '../../shared/empty-state/empty-state';
+import { Skeleton } from '../../shared/skeleton/skeleton';
+import { ToastService } from '../../shared/toast/toast.service';
 import { BookingForm } from './booking-form';
+import { RoomCard } from './room-card';
 import { computeRoomStatus } from './room-status';
 
 /** Live updates use polling instead of SSE (see README, "Real-time updates: polling instead of SSE"). */
 export const POLL_INTERVAL_MS = 10_000;
+const SKELETON_CARDS = [1, 2, 3, 4];
 
 @Component({
   selector: 'app-dashboard',
-  imports: [BookingForm],
+  imports: [BookingForm, RoomCard, Button, EmptyState, Skeleton],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './dashboard.scss',
   template: `
-    <h1>Rooms</h1>
-    <p class="muted">
-      {{ date() }} · times in Asia/Jerusalem
+    <header class="page-header">
+      <div>
+        <h1>Today, {{ longDate() }}</h1>
+        @if (!loading() && !loadError()) {
+          <p class="summary">{{ freeSummary() }}</p>
+        }
+      </div>
       @if (lastUpdated(); as updated) {
-        · Last updated {{ updated }}
+        <p class="updated tabular" [class.stale]="refreshFailed()">
+          @if (refreshFailed()) {
+            <span class="dot" aria-hidden="true"></span>
+            Couldn't refresh ·
+          }
+          Updated {{ updated }}
+        </p>
       }
-      @if (refreshFailed()) {
-        <span class="error">· Couldn't refresh</span>
-      }
-    </p>
+    </header>
 
     @if (loading()) {
-      <p>Loading…</p>
+      <div class="grid" aria-busy="true" aria-label="Loading rooms">
+        @for (placeholder of skeletonCards; track placeholder) {
+          <div class="skeleton-card">
+            <div class="skeleton-row">
+              <app-skeleton width="third" height="text" />
+              <app-skeleton width="third" height="pill" />
+            </div>
+            <app-skeleton width="half" height="text" />
+            <app-skeleton height="bar" />
+            <app-skeleton width="half" height="text" />
+            <app-skeleton height="button" />
+          </div>
+        }
+      </div>
     } @else if (loadError(); as message) {
-      <p class="error" role="alert">{{ message }}</p>
-      <button type="button" (click)="load()">Retry</button>
+      <app-empty-state icon="alert" title="Couldn't load rooms" [hint]="message">
+        <app-button variant="primary" (click)="load()">Retry</app-button>
+      </app-empty-state>
     } @else {
-      @if (actionError(); as message) {
-        <p class="error" role="alert">{{ message }}</p>
-      }
-
       @if (bookingRoomId(); as roomId) {
         <app-booking-form
           [rooms]="rooms()"
           [initialRoomId]="roomId"
           [initialDate]="date()"
+          [knownBookings]="bookings()"
+          [knownBookingsDate]="date()"
           (booked)="onBooked()"
           (closed)="bookingRoomId.set(null)"
         />
       }
 
-      <div class="rooms">
+      <div class="grid">
         @for (card of cards(); track card.room.id) {
-          <section class="room-card" [class.occupied]="card.status.occupied">
-            <h2>{{ card.room.name }}</h2>
-            <p class="status">{{ card.status.occupied ? 'Occupied' : 'Free' }}</p>
-            <p class="muted">{{ card.status.subtitle }}</p>
-            <ul>
-              @for (booking of card.bookings; track booking.id) {
-                <li>
-                  {{ time(booking.startTime) }}–{{ time(booking.endTime) }}
-                  @if (booking.isMine) {
-                    <span class="badge">Mine</span>
-                  }
-                  @if (booking.user) {
-                    <span class="booker">
-                      {{ booking.user.email }}{{ booking.company ? ' · ' + booking.company.name : '' }}
-                    </span>
-                  }
-                  @if (isManager() && hasNotStarted(booking)) {
-                    <button type="button" [disabled]="cancellingId() === booking.id" (click)="cancel(booking)">
-                      Cancel
-                    </button>
-                  }
-                </li>
-              } @empty {
-                <li class="muted">No bookings today</li>
-              }
-            </ul>
-            <button type="button" (click)="bookingRoomId.set(card.room.id)">Book</button>
-          </section>
+          <app-room-card
+            [room]="card.room"
+            [bookings]="card.bookings"
+            [status]="card.status"
+            [day]="date()"
+            [nowMs]="now()"
+            [isManager]="isManager()"
+            [cancellingId]="cancellingId()"
+            (book)="bookingRoomId.set($event)"
+            (cancelBooking)="cancel($event)"
+          />
         }
       </div>
     }
@@ -90,14 +100,15 @@ export class Dashboard {
   private readonly bookingsService = inject(BookingsService);
   private readonly timeService = inject(TimeService);
   private readonly authService = inject(AuthService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
+  private readonly toastService = inject(ToastService);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly rooms = signal<Room[]>([]);
-  private readonly bookings = signal<BookingView[]>([]);
+  protected readonly bookings = signal<BookingView[]>([]);
   protected readonly loading = signal(true);
   protected readonly loadError = signal<string | null>(null);
-  protected readonly actionError = signal<string | null>(null);
   protected readonly date = signal(dateInJerusalem(this.timeService.currentTime()));
   /** The room whose booking form is open, or null when closed. */
   protected readonly bookingRoomId = signal<number | null>(null);
@@ -105,6 +116,9 @@ export class Dashboard {
   protected readonly lastUpdated = signal<string | null>(null);
   protected readonly refreshFailed = signal(false);
   protected readonly isManager = computed(() => this.authService.currentUser()?.role === 'manager');
+  protected readonly now = this.timeService.now;
+  protected readonly longDate = computed(() => formatLongDate(this.now()));
+  protected readonly skeletonCards = SKELETON_CARDS;
 
   private pollTimer: ReturnType<typeof setInterval> | undefined;
   private refreshInFlight = false;
@@ -113,7 +127,7 @@ export class Dashboard {
 
   /** Re-derived whenever `now` ticks or bookings change: no server write is needed to flip a status. */
   protected readonly cards = computed(() => {
-    const nowMs = this.timeService.now();
+    const nowMs = this.now();
     const bookingsByRoom = new Map<number, BookingView[]>();
     for (const booking of this.bookings()) {
       bookingsByRoom.set(booking.roomId, [...(bookingsByRoom.get(booking.roomId) ?? []), booking]);
@@ -126,7 +140,11 @@ export class Dashboard {
     });
   });
 
-  protected readonly time = formatTime;
+  protected readonly freeSummary = computed(() => {
+    const cards = this.cards();
+    const free = cards.filter((card) => !card.status.occupied).length;
+    return `${free} of ${cards.length} rooms free now`;
+  });
 
   constructor() {
     this.load();
@@ -167,14 +185,10 @@ export class Dashboard {
           this.loading.set(false);
         },
         error: () => {
-          this.loadError.set("Couldn't load rooms. Please try again.");
+          this.loadError.set('Check your connection and try again.');
           this.loading.set(false);
         },
       });
-  }
-
-  protected hasNotStarted(booking: BookingView): boolean {
-    return Date.parse(booking.startTime) > this.timeService.now();
   }
 
   protected onBooked(): void {
@@ -183,13 +197,20 @@ export class Dashboard {
   }
 
   /** Manager only: the server enforces the permission; the button is just hidden from members. */
-  protected cancel(booking: BookingView): void {
+  protected async cancel(booking: BookingView): Promise<void> {
+    const range = `${formatTime(booking.startTime)}–${formatTime(booking.endTime)}`;
+    const roomName = this.rooms().find((room) => room.id === booking.roomId)?.name ?? 'this room';
     const who = booking.user ? ` for ${booking.user.email}` : '';
-    if (!window.confirm(`Cancel the ${this.time(booking.startTime)}–${this.time(booking.endTime)} booking${who}?`)) {
+    const confirmed = await this.confirmDialog.confirm({
+      title: 'Cancel this booking?',
+      message: `${roomName}, ${range}${who}. The booker will see it was cancelled by the space manager.`,
+      confirmLabel: 'Cancel booking',
+      variant: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
     this.cancellingId.set(booking.id);
-    this.actionError.set(null);
     this.bookingsService
       .cancel(booking.id)
       .pipe(
@@ -197,9 +218,12 @@ export class Dashboard {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: () => this.refreshBookings(),
+        next: () => {
+          this.toastService.success(`Booking cancelled · ${roomName} ${range}`);
+          this.refreshBookings();
+        },
         error: (error: unknown) => {
-          this.actionError.set(readServerMessage(error) ?? "Couldn't cancel the booking. Please try again.");
+          this.toastService.error(readServerMessage(error) ?? "Couldn't cancel the booking. Please try again.");
           this.refreshBookings();
         },
       });

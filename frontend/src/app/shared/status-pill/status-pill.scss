@@ -1,0 +1,24 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--color-free-bg);
+  color: var(--color-free-text);
+  font-size: var(--font-size-14);
+  font-weight: var(--font-weight-semibold);
+
+  app-icon {
+    color: var(--color-free);
+  }
+
+  &.occupied {
+    background: var(--color-occupied-bg);
+    color: var(--color-occupied-text);
+
+    app-icon {
+      color: var(--color-occupied);
+    }
+  }
+}

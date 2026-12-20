@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { authInterceptor } from './auth.interceptor';
+import { ToastService } from '../../shared/toast/toast.service';
 import { AuthService } from './auth.service';
 
 describe('authInterceptor', () => {
@@ -53,5 +54,20 @@ describe('authInterceptor', () => {
     expect(authService.isLoggedIn()).toBe(false);
     expect(localStorage.getItem('meeting-rooms.auth')).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/login']);
+  });
+
+  it('shows "session expired" only when a session existed', () => {
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const info = vi.spyOn(TestBed.inject(ToastService), 'info');
+
+    // A wrong email on the login page: no session, so no toast.
+    authService.login('nobody@acme.test').subscribe({ error: () => undefined });
+    httpTesting.expectOne(`${environment.apiUrl}/auth/login`).flush(null, { status: 401, statusText: 'Unauthorized' });
+    expect(info).not.toHaveBeenCalled();
+
+    logIn();
+    http.get(`${environment.apiUrl}/rooms`).subscribe({ error: () => undefined });
+    httpTesting.expectOne(`${environment.apiUrl}/rooms`).flush(null, { status: 401, statusText: 'Unauthorized' });
+    expect(info).toHaveBeenCalledWith('Your session expired, please log in again');
   });
 });
