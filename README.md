@@ -4,7 +4,7 @@ Replaces a shared spreadsheet for booking meeting rooms in a coworking space. Me
 
 **Stack:** Angular (frontend) · NestJS + TypeORM (backend) · PostgreSQL in Docker.
 
-> **Status:** login, the rooms dashboard (free/occupied, updated on the minute) and booking a room work. Cancelling, "my bookings", live updates (SSE) and the manager view come next. The design and the full API contract are in [`context/architecture.md`](context/architecture.md).
+> **Status:** all core features work: login, a live rooms dashboard, booking, cancelling, "My bookings", and the manager view (who booked, cancel any booking). The design and the full API contract are in [`context/architecture.md`](context/architecture.md).
 
 ## Prerequisites
 
@@ -100,10 +100,21 @@ The frontend's API address is in [`frontend/src/environments/environment.ts`](fr
 
 ## Tests
 
-- **Backend e2e** (`npm run test:e2e`): Vitest + Supertest against a real Nest app and Postgres. The setup creates `DATABASE_NAME_TEST` if it is missing, runs the migrations, seeds it, and clears `bookings` before each test. It refuses to run if the test database name equals the dev one, so tests never touch dev data. Covers overlap (409), idempotent retries (sequential and concurrent), validation (400/404/422), auth (401) and day boundaries in Asia/Jerusalem.
-- **Unit tests** (`npm test`): backend services, and on the frontend the room status logic, the server time offset, the auth interceptor and the booking form's idempotency key handling.
+- **Backend e2e** (`npm run test:e2e`): Vitest + Supertest against a real Nest app and Postgres. The setup creates `DATABASE_NAME_TEST` if it is missing, runs the migrations, seeds it, and clears `bookings` before each test. It refuses to run if the test database name equals the dev one, so tests never touch dev data. Covers overlap (409), idempotent retries (sequential and concurrent), validation (400/404/422), auth (401), day boundaries in Asia/Jerusalem, cancel permissions (403), idempotent and concurrent cancels, and the member vs manager response shapes.
+- **Unit tests** (`npm test`): backend services, and on the frontend the room status logic, the server time offset, the auth interceptor, the booking form's idempotency key handling, dashboard polling (no overlap, pause when hidden, stop on leave), the manager view and "My bookings".
 
-## Known limitations
+## Real-time updates: polling instead of SSE
+
+- **What:** the dashboard polls `GET /bookings?date=<today>` every 10 seconds. Polling pauses while the browser tab is hidden and refetches immediately when the tab becomes visible again. A tick is skipped while the previous request is still in flight, and polling stops when you leave the dashboard. Your own bookings and cancellations refresh the dashboard right away. Room status changes over time (a booking starting at 10:00) don't depend on polling: the client recomputes them at every minute boundary from server-corrected time.
+- **Why:** the 2-hour time box. Server-Sent Events needed several new pieces (a streaming endpoint, token auth in the query string, per-connection payload shaping by role, reconnect handling) and are harder to test. Polling reuses the existing, tested `GET /bookings` endpoint and stays within the agreed trade-off that a few seconds of delay on the dashboard is acceptable.
+- **Trade-offs:** another user's change can take up to ~10 seconds to appear. Load grows with the number of open dashboards × 1 request every 10 seconds. That's fine for a single coworking space, not for large scale.
+- **The designed solution (SSE):** events emitted only after the transaction commits; payloads shaped per role (members never receive another user's identity); on (re)connect the client opens the stream, refetches the full state, and applies events idempotently in a map keyed by booking id; `: ping` keep-alive comments every 25 seconds; and Redis Pub/Sub behind `BookingEventsPublisher` when running several API instances.
+- **Migration path:** `BookingEventsPublisher.bookingCreated` and `bookingCancelled` are already called after a successful create and cancel (and not for idempotent replays). Implementing the publisher and adding an `@Sse()` endpoint replaces polling without touching the booking logic.
+
+## Assumptions and known limitations
+
+- A booking can't start in the past, and **a booking that has started can't be cancelled, by members or by the manager.**
+- "My bookings" has no pagination (fine for a single space; add it before history grows large).
 
 - **The browser is assumed to be in Israel.** The booking form reads the date and time inputs in the browser's local time zone and sends a UTC instant. Displayed times always use Asia/Jerusalem, wherever the browser is.
 - The booking form books within one calendar day, so a booking that crosses midnight can't be made from the UI (the API supports it).
@@ -116,8 +127,8 @@ backend/                 NestJS API (ESM, Vitest, oxlint)
   src/database/          data source config, entities, migrations, seed
   src/auth/              login, JWT guard (global), @Public and @CurrentUser decorators
   src/rooms/             GET /rooms
-  src/bookings/          GET/POST /bookings (idempotent create, overlap → 409)
-  src/events/            BookingEventsPublisher (no-op until the SSE feature)
+  src/bookings/          bookings: list by day, my bookings, idempotent create, cancel; per-role mapper
+  src/events/            BookingEventsPublisher (no-op while the dashboard polls)
   src/health/            GET /health
   test/                  end-to-end tests
 frontend/                Angular SPA (standalone components, signals, Vitest, angular-eslint)

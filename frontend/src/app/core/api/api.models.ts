@@ -22,18 +22,46 @@ export interface RoomsResponse {
   rooms: Room[];
 }
 
-/** A booking as any user sees it: no booker identity. */
-export interface PublicBooking {
+/**
+ * A booking on the dashboard. Members never get `user` or `company`;
+ * the server adds them only for the manager.
+ */
+export interface BookingView {
   id: number;
   roomId: number;
   startTime: string;
   endTime: string;
   isMine: boolean;
+  user?: { id: number; email: string };
+  company?: { id: number; name: string } | null;
 }
 
 export interface BookingsResponse {
   serverTime: string;
-  bookings: PublicBooking[];
+  bookings: BookingView[];
+}
+
+export type BookingStatus = 'active' | 'cancelled';
+
+/** One row of "My bookings". */
+export interface MyBooking {
+  id: number;
+  roomId: number;
+  roomName: string;
+  startTime: string;
+  endTime: string;
+  status: BookingStatus;
+  cancelledByManager: boolean;
+}
+
+export interface MyBookingsResponse {
+  serverTime: string;
+  bookings: MyBooking[];
+}
+
+export interface CancelBookingResponse {
+  serverTime: string;
+  booking: BookingView;
 }
 
 export interface CreateBookingRequest {
@@ -45,5 +73,5 @@ export interface CreateBookingRequest {
 
 export interface CreateBookingResponse {
   serverTime: string;
-  booking: PublicBooking;
+  booking: BookingView;
 }

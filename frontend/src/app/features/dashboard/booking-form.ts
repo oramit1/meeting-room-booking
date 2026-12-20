@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TimeoutError, timeout } from 'rxjs';
 import { CreateBookingRequest, Room } from '../../core/api/api.models';
 import { BookingsService } from '../../core/api/bookings.service';
+import { readServerMessage } from '../../core/api/http-error';
 import { TimeService } from '../../core/time/time.service';
 
 const MAX_DURATION_MS = 4 * 60 * 60 * 1000;
@@ -196,12 +197,5 @@ function bookingErrorMessage(error: unknown): string {
   if (error.status === 409) {
     return 'This room is already booked for part of that time';
   }
-  const message: unknown = (error.error as { message?: unknown } | null)?.message;
-  if (Array.isArray(message)) {
-    return message.join('. ');
-  }
-  if (typeof message === 'string') {
-    return message;
-  }
-  return 'Something went wrong. Please try again.';
+  return readServerMessage(error) ?? 'Something went wrong. Please try again.';
 }

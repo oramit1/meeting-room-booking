@@ -192,6 +192,23 @@ describe('Bookings (e2e)', () => {
       expect(theirs.isMine).toBe(false);
     });
 
+    it('the manager also sees the booker and company; members still do not', async () => {
+      await book(danaToken, bookingBody(roomA, '10:00', '11:00')).expect(201);
+      const managerToken = await loginAs(context.app, 'manager@space.test');
+
+      const asManager = await listBookings(managerToken, DAY).expect(200);
+      expect(asManager.body.bookings).toHaveLength(1);
+      expect(asManager.body.bookings[0]).toMatchObject({
+        isMine: false,
+        user: { email: 'dana@acme.test' },
+        company: { name: 'Acme' },
+      });
+      expect(typeof asManager.body.bookings[0].user.id).toBe('number');
+
+      const asMember = await listBookings(noaToken, DAY).expect(200);
+      expect(Object.keys(asMember.body.bookings[0]).sort()).toEqual(['endTime', 'id', 'isMine', 'roomId', 'startTime']);
+    });
+
     it('a booking crossing midnight appears on both days', async () => {
       await book(danaToken, {
         roomId: roomA,
