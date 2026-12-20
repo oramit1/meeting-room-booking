@@ -1,0 +1,78 @@
+:host {
+  display: block;
+}
+
+.track {
+  position: relative;
+  height: var(--space-24);
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+}
+
+.segment {
+  position: absolute;
+  top: var(--space-4);
+  bottom: var(--space-4);
+  min-width: var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--color-neutral-mark);
+  cursor: default;
+
+  &.mine {
+    background: var(--color-accent);
+  }
+
+  /* Hidden tooltips are out of layout so they can't widen the page on mobile. */
+  &:hover .tooltip,
+  &:focus-visible .tooltip {
+    display: block;
+  }
+
+  /* On the right half, anchor the tooltip to the segment's right edge so it stays inside the card. */
+  &.end-half .tooltip {
+    right: 0;
+    left: auto;
+    transform: none;
+  }
+}
+
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + var(--space-8));
+  left: 50%;
+  z-index: 2;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-control);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: var(--font-size-12);
+  white-space: nowrap;
+  display: none;
+  transform: translateX(-50%);
+  animation: tooltip-in var(--motion-duration) var(--motion-easing);
+  pointer-events: none;
+}
+
+.now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--focus-ring-width);
+  margin-left: calc(var(--focus-ring-width) / -2);
+  background: var(--color-occupied);
+  transition: left var(--motion-duration) var(--motion-easing);
+}
+
+.scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-12);
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+  }
+}

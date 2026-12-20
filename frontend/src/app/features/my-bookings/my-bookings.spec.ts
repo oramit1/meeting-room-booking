@@ -1,7 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { MyBooking } from '../../core/api/api.models';
+import { ConfirmDialogService } from '../../shared/dialog/confirm-dialog.service';
 import { environment } from '../../../environments/environment';
 import { MyBookings } from './my-bookings';
 
@@ -27,7 +29,7 @@ describe('MyBookings', () => {
   async function render(bookings: MyBooking[]): Promise<void> {
     TestBed.configureTestingModule({
       imports: [MyBookings],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     httpTesting = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(MyBookings);
@@ -36,7 +38,17 @@ describe('MyBookings', () => {
     element = fixture.nativeElement as HTMLElement;
   }
 
-  const section = (index: number) => element.querySelectorAll('ul.booking-list')[index];
+  const panelText = () => element.querySelector('[role="tabpanel"]')?.textContent ?? '';
+  async function openTab(name: 'Upcoming' | 'Past and cancelled'): Promise<void> {
+    [...element.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((tab) => tab.textContent?.trim().startsWith(name))
+      ?.click();
+    await fixture.whenStable();
+  }
+  const answerConfirm = (confirmed: boolean) =>
+    vi.spyOn(TestBed.inject(ConfirmDialogService), 'confirm').mockResolvedValue(confirmed);
+  /** Lets the awaited confirm() resolve before checking requests. */
+  const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve));
   const cancelButtons = () =>
     [...element.querySelectorAll('button')].filter((button) => button.textContent?.trim() === 'Cancel');
 
@@ -53,9 +65,10 @@ describe('MyBookings', () => {
       booking(4, 2, { status: 'cancelled' }),
     ]);
 
-    expect(section(0).textContent).toContain('Room 1');
-    expect(section(0).textContent).toContain('Active');
-    const past = section(1).textContent ?? '';
+    expect(panelText()).toContain('Room 1');
+    expect(panelText()).toContain('Active');
+    await openTab('Past and cancelled');
+    const past = panelText();
     expect(past).toContain('Room 2');
     expect(past).toContain('Cancelled by space manager');
     expect(past).toContain('Room 4');
@@ -69,9 +82,10 @@ describe('MyBookings', () => {
 
   it('cancels after confirmation and reloads the list', async () => {
     await render([booking(1, 5)]);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    answerConfirm(true);
 
     cancelButtons()[0].click();
+    await flushMicrotasks();
     httpTesting
       .expectOne({ method: 'POST', url: `${environment.apiUrl}/bookings/1/cancel` })
       .flush({ serverTime: new Date().toISOString(), booking: {} });
@@ -86,17 +100,19 @@ describe('MyBookings', () => {
 
   it('does nothing when the confirmation is declined', async () => {
     await render([booking(1, 5)]);
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    answerConfirm(false);
 
     cancelButtons()[0].click();
+    await flushMicrotasks();
     httpTesting.expectNone(`${environment.apiUrl}/bookings/1/cancel`);
   });
 
   it('on 400 shows the server message and reloads', async () => {
     await render([booking(1, 5)]);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    answerConfirm(true);
 
     cancelButtons()[0].click();
+    await flushMicrotasks();
     httpTesting
       .expectOne(`${environment.apiUrl}/bookings/1/cancel`)
       .flush({ message: "This booking has already started and can't be cancelled" }, { status: 400, statusText: 'Bad Request' });

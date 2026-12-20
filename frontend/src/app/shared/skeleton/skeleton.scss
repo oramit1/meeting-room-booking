@@ -1,0 +1,41 @@
+:host {
+  display: block;
+  border-radius: var(--radius-control);
+  background: var(--color-neutral-soft);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+:host(.width-full) {
+  width: 100%;
+}
+
+:host(.width-half) {
+  width: 50%;
+}
+
+:host(.width-third) {
+  width: 33%;
+}
+
+:host(.height-text) {
+  height: var(--space-16);
+}
+
+:host(.height-pill) {
+  height: var(--space-24);
+  border-radius: var(--radius-pill);
+}
+
+:host(.height-bar) {
+  height: var(--space-24);
+}
+
+:host(.height-button) {
+  height: var(--control-height-md);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}

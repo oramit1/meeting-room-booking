@@ -1,32 +1,205 @@
-/* Basic readable layout only; no UI library by design. */
+/*
+ * Design tokens. Component styles use only these custom properties (no hardcoded colors or sizes).
+ * Status hues from the spec are used for icons, dots, borders and timeline marks; their `-text`
+ * variants are darker shades of the same hue so text meets WCAG AA (4.5:1) on the tinted backgrounds.
+ */
+:root {
+  /* Neutrals */
+  --color-bg: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-border: #e4e7ec;
+  --color-text: #101828;
+  --color-text-muted: #667085;
+  --color-neutral-mark: #98a2b3;
+  --color-neutral-soft: #f2f4f7;
+
+  /* Accent (actions and links) */
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --color-accent-soft: #eef2ff;
+  --color-on-accent: #ffffff;
+
+  /* Status */
+  --color-free: #12b76a;
+  --color-free-bg: #ecfdf3;
+  --color-free-text: #027a48;
+  --color-occupied: #f04438;
+  --color-occupied-bg: #fef3f2;
+  --color-occupied-text: #b42318;
+  --color-warning: #f79009;
+  --color-warning-bg: #fffaeb;
+  --color-warning-text: #b54708;
+  --color-danger-hover: #912018;
+
+  /* Typography */
+  --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-size-12: 0.75rem;
+  --font-size-14: 0.875rem;
+  --font-size-16: 1rem;
+  --font-size-20: 1.25rem;
+  --font-size-24: 1.5rem;
+  --font-size-32: 2rem;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --line-height: 1.5;
+
+  /* Spacing scale */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* Radius, borders, elevation */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+  --border-width: 1px;
+  --focus-ring-width: 2px;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 10%);
+  --shadow-dialog: 0 12px 16px -4px rgb(16 24 40 / 8%), 0 4px 6px -2px rgb(16 24 40 / 3%);
+  --backdrop: rgb(16 24 40 / 40%);
+
+  /* Layout (breakpoints stay literal in media queries: 640px mobile, 900px tablet) */
+  --content-max-width: 1200px;
+  --card-min-width: 260px;
+  --form-width: 400px;
+  --dialog-width: 440px;
+  --toast-width: 360px;
+  --control-height-sm: 32px;
+  --control-height-md: 40px;
+
+  /* Motion */
+  --motion-duration: 180ms;
+  --motion-easing: ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    transition-duration: 0ms !important;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
-  font-family: system-ui, sans-serif;
   margin: 0;
-  padding: 0 1.5rem 2rem;
-  color: #222;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-16);
+  line-height: var(--line-height);
 }
 
-label {
-  display: block;
-  margin-top: 0.5rem;
+h1,
+h2,
+h3,
+p {
+  margin: 0;
 }
 
-button {
-  margin-top: 0.5rem;
-  margin-right: 0.5rem;
+a {
+  color: var(--color-accent);
+}
+
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-width);
+}
+
+/* Times line up when stacked. */
+.tabular,
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Shared form controls. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.field label {
+  font-size: var(--font-size-14);
+  font-weight: var(--font-weight-medium);
+}
+
+.input {
+  height: var(--control-height-md);
+  padding: 0 var(--space-12);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  transition: border-color var(--motion-duration) var(--motion-easing);
+
+  &:hover {
+    border-color: var(--color-neutral-mark);
+  }
+
+  &[aria-invalid='true'] {
+    border-color: var(--color-occupied);
+  }
+}
+
+.field-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-14);
+}
+
+.field-error {
+  color: var(--color-occupied-text);
+  font-size: var(--font-size-14);
 }
 
 .muted {
-  color: #666;
+  color: var(--color-text-muted);
 }
 
 .error {
-  color: #c62828;
+  color: var(--color-occupied-text);
 }
 
-.booking-form {
-  border: 1px solid #ccc;
-  border-radius: 6px;
-  padding: 1rem;
-  max-width: 320px;
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-14);
+
+  &.alert-error {
+    background: var(--color-occupied-bg);
+    color: var(--color-occupied-text);
+  }
+
+  &.alert-warning {
+    background: var(--color-warning-bg);
+    color: var(--color-warning-text);
+  }
 }
