@@ -47,11 +47,9 @@ context/ai-workflow.md    agent rules
 | Frontend dev | `cd frontend && npm start` |
 | Frontend tests | `cd frontend && npm test -- --watch=false` |
 
-## Current build order (see architecture.md §10)
+## Current build order (see context/architecture.md §10)
 
-1. Skeleton, migrations and seed
-2. Auth and `POST /bookings` (constraint and idempotency), booking form, dashboard list
-3. Cancel and "my bookings"
-4. SSE live updates and manager view
-5. Edge-case tests
-6. README
+1. Skeleton, migrations and seed ✅
+2. Auth and `POST /bookings` (constraint and idempotency), booking form, dashboard list, tests ✅
+3. Cancel, "my bookings", manager view, dashboard polling (SSE deferred), tests, README ✅
+4. UI/UX polish (after the time box): `context/features/04-ui-ux-polish.md`

@@ -1,12 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { type FindOptionsRelations, Repository } from 'typeorm';
+import type { AuthenticatedUser } from '../auth/authenticated-user.js';
 import { ClockService } from '../common/clock.service.js';
 import { Booking } from '../database/entities/booking.entity.js';
 import { Room } from '../database/entities/room.entity.js';
@@ -16,6 +18,8 @@ import { EXCLUSION_VIOLATION, getPostgresErrorCode, UNIQUE_VIOLATION } from './p
 
 const MAX_DURATION_MS = 4 * 60 * 60 * 1000;
 const BOOKING_TIME_ZONE = 'Asia/Jerusalem';
+/** Everything toBookingView needs, for any viewer role. */
+const BOOKING_VIEW_RELATIONS: FindOptionsRelations<Booking> = { user: { company: true } };
 
 export interface CreateBookingResult {
   booking: Booking;
@@ -37,8 +41,11 @@ export class BookingsService {
    * midnight appears on both days. Bounds are computed in SQL, which handles DST.
    */
   findActiveForDay(date: string): Promise<Booking[]> {
+    // Booker and company come from joins in the same query (no per-booking lookups).
     return this.bookingRepository
       .createQueryBuilder('booking')
+      .innerJoinAndSelect('booking.user', 'user')
+      .leftJoinAndSelect('user.company', 'company')
       .where('booking.status = :status', { status: 'active' })
       .andWhere(
         'booking.startTime < (CAST(:date AS date) + 1)::timestamp AT TIME ZONE :timeZone',
@@ -68,7 +75,7 @@ export class BookingsService {
         idempotencyKey: request.idempotencyKey,
       });
       const bookingId = (insertResult.identifiers[0] as { id: number }).id;
-      const booking = await this.bookingRepository.findOneByOrFail({ id: bookingId });
+      const booking = await this.findByIdForView(bookingId);
 
       // Step 3: success. Publish only after commit, and only for a newly created booking.
       this.bookingEvents.bookingCreated(booking);
@@ -77,6 +84,57 @@ export class BookingsService {
       // Step 4: resolve constraint violations.
       return this.resolveInsertFailure(error, userId, request.roomId, startTime, endTime, request.idempotencyKey);
     }
+  }
+
+  /** The current user's bookings, active and cancelled, newest first. Uses idx_bookings_user_start. */
+  findForUser(userId: number): Promise<Booking[]> {
+    return this.bookingRepository.find({
+      where: { userId },
+      relations: { room: true },
+      order: { startTime: 'DESC' },
+    });
+  }
+
+  /** Implements architecture §7 "POST /bookings/:id/cancel". */
+  async cancel(viewer: AuthenticatedUser, bookingId: number): Promise<Booking> {
+    const booking = await this.bookingRepository.findOneBy({ id: bookingId });
+    if (!booking) {
+      throw new NotFoundException(`Booking ${bookingId} not found`);
+    }
+    // Permission first, so a member learns nothing about the state of other users' bookings.
+    if (viewer.role !== 'manager' && booking.userId !== viewer.id) {
+      throw new ForbiddenException('You can only cancel your own bookings');
+    }
+
+    // One conditional statement: concurrent cancels (owner and manager) produce exactly one change.
+    const result = await this.bookingRepository
+      .createQueryBuilder()
+      .update(Booking)
+      .set({ status: 'cancelled', cancelledById: viewer.id, cancelledAt: () => 'now()' })
+      .where('id = :id', { id: bookingId })
+      .andWhere("status = 'active'")
+      .andWhere('start_time > now()')
+      .execute();
+
+    const current = await this.findByIdForView(bookingId);
+    if (result.affected === 1) {
+      // The UPDATE autocommits, so this runs after commit.
+      this.bookingEvents.bookingCancelled(current);
+      return current;
+    }
+    if (current.status === 'cancelled') {
+      // Idempotent: already cancelled (by this or another request). No new event.
+      return current;
+    }
+    // Applies to the manager too (documented assumption).
+    throw new BadRequestException("This booking has already started and can't be cancelled");
+  }
+
+  private findByIdForView(bookingId: number): Promise<Booking> {
+    return this.bookingRepository.findOneOrFail({
+      where: { id: bookingId },
+      relations: BOOKING_VIEW_RELATIONS,
+    });
   }
 
   private async assertRoomExists(roomId: number): Promise<void> {
@@ -116,7 +174,10 @@ export class BookingsService {
       throw error;
     }
 
-    const existing = await this.bookingRepository.findOneBy({ userId, idempotencyKey });
+    const existing = await this.bookingRepository.findOne({
+      where: { userId, idempotencyKey },
+      relations: BOOKING_VIEW_RELATIONS,
+    });
     if (existing) {
       const samePayload =
         existing.roomId === roomId &&

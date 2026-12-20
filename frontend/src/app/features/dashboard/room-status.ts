@@ -1,4 +1,4 @@
-import { PublicBooking } from '../../core/api/api.models';
+import { BookingView } from '../../core/api/api.models';
 import { formatTime } from '../../core/time/jerusalem-time';
 
 export interface RoomStatus {
@@ -6,7 +6,7 @@ export interface RoomStatus {
   subtitle: string;
 }
 
-type TimedBooking = Pick<PublicBooking, 'startTime' | 'endTime'>;
+type TimedBooking = Pick<BookingView, 'startTime' | 'endTime'>;
 
 /**
  * Derives a room's status from its bookings and the (server-corrected) current time.
