@@ -1,3 +1,4 @@
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { createTestApp, loginAs, type TestContext } from './support/test-app.js';
 
@@ -49,6 +50,25 @@ describe('Auth (e2e)', () => {
 
   it('rejects a garbage token with 401', async () => {
     await request(server()).get('/rooms').set('Authorization', 'Bearer not.a.jwt').expect(401);
+  });
+
+  it('rejects an expired token with 401, while the same claims with a valid expiry pass', async () => {
+    const jwt = context.app.get(JwtService);
+    const users = (await context.dataSource.query(
+      `SELECT id FROM users WHERE email = 'dana@acme.test'`,
+    )) as { id: number }[];
+    const claims = { sub: users[0].id, role: 'member', companyId: null };
+
+    const expired = jwt.sign(claims, { expiresIn: -60 });
+    await request(server()).get('/auth/me').set('Authorization', `Bearer ${expired}`).expect(401);
+
+    const valid = jwt.sign(claims);
+    await request(server()).get('/auth/me').set('Authorization', `Bearer ${valid}`).expect(200);
+  });
+
+  it('rejects a token signed with another secret with 401', async () => {
+    const forged = new JwtService({ secret: 'not-the-real-secret' }).sign({ sub: 1, role: 'manager', companyId: null });
+    await request(server()).get('/rooms').set('Authorization', `Bearer ${forged}`).expect(401);
   });
 
   it('GET /rooms lists rooms sorted by name, with serverTime', async () => {
