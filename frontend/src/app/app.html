@@ -1,1 +1,15 @@
-<router-outlet />
+@if (authService.currentUser(); as user) {
+  <header class="app-header">
+    <nav>
+      <a routerLink="/dashboard">Dashboard</a>
+      <a routerLink="/my-bookings">My bookings</a>
+    </nav>
+    <span>
+      {{ user.email }}
+      <button type="button" (click)="logout()">Log out</button>
+    </span>
+  </header>
+}
+<main>
+  <router-outlet />
+</main>

@@ -4,7 +4,7 @@ Replaces a shared spreadsheet for booking meeting rooms in a coworking space. Me
 
 **Stack:** Angular (frontend) · NestJS + TypeORM (backend) · PostgreSQL in Docker.
 
-> **Status:** project skeleton. The database schema, seed data, a `/health` endpoint and placeholder pages are in place. Login, booking, live dashboard and the manager view come next. The design and the full API contract are in [`context/architecture.md`](context/architecture.md).
+> **Status:** login, the rooms dashboard (free/occupied, updated on the minute) and booking a room work. Cancelling, "my bookings", live updates (SSE) and the manager view come next. The design and the full API contract are in [`context/architecture.md`](context/architecture.md).
 
 ## Prerequisites
 
@@ -59,7 +59,7 @@ The root `package.json` only runs scripts in the two projects. It has no depende
 | `npm run build` | Builds both projects |
 | `npm run lint` | Lints both projects |
 | `npm test` | Unit tests for both projects (single run) |
-| `npm run test:e2e` | Backend end-to-end tests. Postgres must be running |
+| `npm run test:e2e` | Backend end-to-end tests against a separate test database (see below). Postgres must be running |
 
 ## Seed data
 
@@ -86,6 +86,9 @@ The backend reads `backend/.env`. `npm run env:init` creates it from [`backend/.
 | `DATABASE_USER` / `DATABASE_PASSWORD` | `meeting` / `meeting` | Must match `docker-compose.yml` |
 | `DATABASE_NAME` | `meeting_rooms` | |
 | `FRONTEND_ORIGIN` | `http://localhost:4200` | Only this origin is allowed by CORS |
+| `JWT_SECRET` | `change-me-in-dev` | Signs login tokens. Use a long random value outside local dev |
+| `JWT_EXPIRES_IN` | `8h` | Token lifetime |
+| `DATABASE_NAME_TEST` | `meeting_rooms_test` | Database used by the e2e tests. Must differ from `DATABASE_NAME` |
 
 The frontend's API address is in [`frontend/src/environments/environment.ts`](frontend/src/environments/environment.ts) (`apiUrl`).
 
@@ -95,15 +98,30 @@ The frontend's API address is in [`frontend/src/environments/environment.ts`](fr
 - Migrations and the seed run from the **compiled** backend: each script runs `nest build` first, then runs the `.js` output with `node --env-file=.env`.
 - To undo the last migration (destroys data in the tables it created): `npm --prefix backend run migration:revert`.
 
+## Tests
+
+- **Backend e2e** (`npm run test:e2e`): Vitest + Supertest against a real Nest app and Postgres. The setup creates `DATABASE_NAME_TEST` if it is missing, runs the migrations, seeds it, and clears `bookings` before each test. It refuses to run if the test database name equals the dev one, so tests never touch dev data. Covers overlap (409), idempotent retries (sequential and concurrent), validation (400/404/422), auth (401) and day boundaries in Asia/Jerusalem.
+- **Unit tests** (`npm test`): backend services, and on the frontend the room status logic, the server time offset, the auth interceptor and the booking form's idempotency key handling.
+
+## Known limitations
+
+- **The browser is assumed to be in Israel.** The booking form reads the date and time inputs in the browser's local time zone and sends a UTC instant. Displayed times always use Asia/Jerusalem, wherever the browser is.
+- The booking form books within one calendar day, so a booking that crosses midnight can't be made from the UI (the API supports it).
+- No passwords: anyone who knows a seeded email can log in. The token is stored in `localStorage`. Real authentication is a production follow-up.
+
 ## Project structure
 
 ```
 backend/                 NestJS API (ESM, Vitest, oxlint)
   src/database/          data source config, entities, migrations, seed
+  src/auth/              login, JWT guard (global), @Public and @CurrentUser decorators
+  src/rooms/             GET /rooms
+  src/bookings/          GET/POST /bookings (idempotent create, overlap → 409)
+  src/events/            BookingEventsPublisher (no-op until the SSE feature)
   src/health/            GET /health
   test/                  end-to-end tests
 frontend/                Angular SPA (standalone components, signals, Vitest, angular-eslint)
-  src/app/core/          services shared by features (API clients)
+  src/app/core/          API clients, auth (service, interceptor, guard), TimeService
   src/app/features/      home, login, dashboard, my-bookings
 context/                 architecture and working rules
 docker-compose.yml       PostgreSQL 16

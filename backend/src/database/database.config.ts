@@ -5,6 +5,9 @@ import { Company } from './entities/company.entity.js';
 import { Room } from './entities/room.entity.js';
 import { User } from './entities/user.entity.js';
 
+/** The Postgres branch of TypeORM's options union, so callers can override fields like `database`. */
+export type PostgresDataSourceOptions = Extract<DataSourceOptions, { type: 'postgres' }>;
+
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -17,7 +20,7 @@ function requireEnv(name: string): string {
  * Single source of DB settings for both the Nest app and the TypeORM CLI, so they can't drift.
  * A function (not a constant) so env is read only after it has been loaded.
  */
-export function buildDataSourceOptions(): DataSourceOptions {
+export function buildDataSourceOptions(): PostgresDataSourceOptions {
   return {
     type: 'postgres',
     host: requireEnv('DATABASE_HOST'),
